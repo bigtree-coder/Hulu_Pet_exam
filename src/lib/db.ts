@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import type { Batch, Prompt } from '../content/types'
 import type { CardState, DailyTask, DayMeta, ListeningAudio, Recording, ReviewLog, Settings, Word, Writing } from './types'
 
 export class PetDB extends Dexie {
@@ -11,6 +12,8 @@ export class PetDB extends Dexie {
   writings!: Table<Writing, number>
   settings!: Table<Settings, string>
   audios!: Table<ListeningAudio, number>
+  prompts!: Table<Prompt, number>
+  batches!: Table<Batch, number>
 
   constructor(name = 'hulu-pet') {
     super(name)
@@ -26,6 +29,8 @@ export class PetDB extends Dexie {
     })
     // v2：听力音频。音频文件大，不进 JSON 备份
     this.version(2).stores({ audios: '++id, week' })
+    // v3：内容中心——写作/口语题库、导入记录（用于撤销）、音频查重
+    this.version(3).stores({ audios: '++id, week, hash', prompts: '++id, kind, week', batches: '++id, at' })
   }
 }
 

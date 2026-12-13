@@ -3,7 +3,8 @@ import { KidPlayer } from '../components/AudioPlayer'
 import { go, useSettings, useToday } from '../hooks'
 import { weekday } from '../lib/dates'
 import { db } from '../lib/db'
-import { planFor, WEEKS, type TaskDef } from '../lib/plan'
+import { promptForWeek } from '../content/apply'
+import { planFor, weekOf, WEEKS, type TaskDef } from '../lib/plan'
 import { getDailyQuote } from '../lib/quotes'
 import { audiosForWeek, isMinimal, restCardsLeft, setMinimal, setTaskDone, spendRestCard } from '../lib/store'
 import { speak } from '../lib/tts'
@@ -17,10 +18,25 @@ export default function Today() {
   const tasks = useLiveQuery(() => db.tasks.where('date').equals(today).toArray(), [today])
   const restLeft = useLiveQuery(() => restCardsLeft(today), [today, meta])
   const wordCount = useLiveQuery(() => db.words.count(), [])
-  if (!settings || !meta || !tasks) return null
+  const startDate = settings?.startDate
+  // 家长在内容中心为本周选用的写作 / 口语题
+  const picks = useLiveQuery(async () => {
+    if (!startDate) return undefined
+    const w = weekOf(today, startDate)
+    return { writing: await promptForWeek('writing', w), speaking: await promptForWeek('speaking', w) }
+  }, [today, startDate])
+  if (!settings || !meta || !tasks || picks === undefined) return null
 
   const minimal = isMinimal(today, meta)
-  const plan = planFor(today, settings.startDate, minimal)
+  const basePlan = planFor(today, settings.startDate, minimal)
+  const plan = {
+    ...basePlan,
+    tasks: basePlan.tasks.map((t) => {
+      if (t.type === 'writing' && picks?.writing) return { ...t, detail: picks.writing.prompt, zh: picks.writing.zh || t.zh }
+      if (t.type === 'speaking' && picks?.speaking) return { ...t, title: `Speaking · ${picks.speaking.part || 'Your topic'}`, detail: picks.speaking.prompt, zh: picks.speaking.zh || t.zh }
+      return t
+    }),
+  }
   const wp = WEEKS[plan.week - 1]
   const done = new Set(tasks.filter((t) => t.done).map((t) => t.type))
   const quote = getDailyQuote(today)

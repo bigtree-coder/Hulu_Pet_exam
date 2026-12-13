@@ -87,6 +87,11 @@ export interface ListeningAudio {
   blob: Blob
   size: number
   addedAt: number
+  /** 文件内容的 SHA-256，用来查重 */
+  hash?: string
+  test?: number
+  part?: number
+  duration?: number
 }
 
 export interface Settings {

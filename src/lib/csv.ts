@@ -1,7 +1,7 @@
 import type { Word } from './types'
 
 /** 解析 CSV 文本为二维数组，支持双引号包裹和 "" 转义 */
-export function parseCsvRows(text: string): string[][] {
+export function parseCsvRows(text: string, delimiter = ','): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
@@ -14,7 +14,7 @@ export function parseCsvRows(text: string): string[][] {
         if (src[i + 1] === '"') { cell += '"'; i++ } else quoted = false
       } else cell += ch
     } else if (ch === '"' && cell === '') quoted = true
-    else if (ch === ',') { row.push(cell); cell = '' }
+    else if (ch === delimiter) { row.push(cell); cell = '' }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && src[i + 1] === '\n') i++
       row.push(cell); cell = ''
