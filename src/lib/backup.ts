@@ -18,7 +18,7 @@ function dataUrlToBlob(url: string): Blob {
   return new Blob([bytes], { type: mime })
 }
 
-const TABLES = ['words', 'cards', 'logs', 'tasks', 'days', 'writings', 'settings'] as const
+const TABLES = ['words', 'cards', 'logs', 'tasks', 'days', 'writings', 'settings', 'prompts'] as const
 
 export async function exportAll(db: PetDB = defaultDb): Promise<string> {
   const out: Record<string, unknown> = { app: 'hulu-pet', version: 1, exportedAt: new Date().toISOString() }
@@ -43,6 +43,8 @@ export async function importAll(json: string, db: PetDB = defaultDb): Promise<vo
       await db.table(t).bulkPut(data[t] ?? [])
     }
     await db.settings.update('main', { aiKey })
+    // 导入记录指向的是恢复前的数据，留着会让「撤销」删错东西
+    await db.batches.clear()
     await db.recordings.clear()
     await db.recordings.bulkPut(recordings)
   })

@@ -1,67 +1,48 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSettings, useToday } from '../hooks'
+import { useRef, useState } from 'react'
+import { ParentGate } from '../components/ParentGate'
+import { go, useSettings, useToday } from '../hooks'
 import { exportAll, importAll } from '../lib/backup'
-import { parseWordCsv } from '../lib/csv'
 import { addDays, isValidDate, weekStart } from '../lib/dates'
 import { db } from '../lib/db'
-import { checkPassword, hashPassword } from '../lib/hash'
+import { hashPassword } from '../lib/hash'
 import { weekOf, WEEKS } from '../lib/plan'
-import { addListeningAudios, deleteWords, importWords, saveSettings, setKnown, sortAudios } from '../lib/store'
+import { saveSettings } from '../lib/store'
 import type { Settings } from '../lib/types'
 import { NativePlayer } from '../components/AudioPlayer'
 import { FeedbackCard } from './Writing'
 
-const TABS = ['本周概览', '词表', '听力音频', '录音和作文', '设置'] as const
+const TABS = ['本周概览', '录音和作文', '设置'] as const
 type Tab = (typeof TABS)[number]
 
 export default function Parent() {
+  return <ParentGate><ParentPanel /></ParentGate>
+}
+
+function ParentPanel() {
   const settings = useSettings()
-  const [unlocked, setUnlocked] = useState(false)
   const [tab, setTab] = useState<Tab>('本周概览')
   if (!settings) return null
-  if (!unlocked) return <Gate settings={settings} onOpen={() => setUnlocked(true)} />
   return (
     <div className="stack">
       <h1>家长面板</h1>
+      <button className="card content-entry" onClick={() => go('content')}>
+        <span style={{ fontSize: '2rem' }}>📚</span>
+        <span className="grow">
+          <b>内容中心</b>
+          <span className="note">上传单词表、听力音频、写作和口语题目；自动检查、去重、归类；管理词库和题库，选用到每一周</span>
+        </span>
+        <span aria-hidden>→</span>
+      </button>
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>{t}</button>
         ))}
       </div>
       {tab === '本周概览' && <Overview settings={settings} />}
-      {tab === '词表' && <WordList />}
-      {tab === '听力音频' && <ListeningAudios settings={settings} />}
       {tab === '录音和作文' && <Records />}
       {tab === '设置' && <SettingsTab settings={settings} />}
     </div>
-  )
-}
-
-function Gate({ settings, onOpen }: { settings: Settings; onOpen: () => void }) {
-  const [pw, setPw] = useState('')
-  const [pw2, setPw2] = useState('')
-  const [msg, setMsg] = useState('')
-  const first = !settings.passHash
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (first) {
-      if (pw.length < 4) return setMsg('密码至少 4 位')
-      if (pw !== pw2) return setMsg('两次输入不一致')
-      await saveSettings({ passHash: await hashPassword(pw) })
-      onOpen()
-    } else if (await checkPassword(pw, settings.passHash)) onOpen()
-    else setMsg('密码不对')
-  }
-  return (
-    <form className="card stack" onSubmit={submit}>
-      <h1>家长面板</h1>
-      <p className="zh">{first ? '第一次进入，请设置一个家长密码。' : '请输入家长密码。'}</p>
-      <input className="field" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="密码" autoFocus aria-label="密码" />
-      {first && <input className="field" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="再输入一次" aria-label="再输入一次密码" />}
-      {msg && <p>{msg}</p>}
-      <button className="btn big">{first ? '设置并进入' : '进入'}</button>
-    </form>
   )
 }
 
@@ -154,190 +135,6 @@ function Overview({ settings }: { settings: Settings }) {
   )
 }
 
-function WordList() {
-  const today = useToday()
-  const words = useLiveQuery(() => db.words.orderBy('week').toArray(), [])
-  const cards = useLiveQuery(() => db.cards.toArray(), [])
-  const [topic, setTopic] = useState('')
-  const [sel, setSel] = useState<Set<number>>(new Set())
-  const [msgs, setMsgs] = useState<string[]>([])
-  const fileRef = useRef<HTMLInputElement>(null)
-  const topics = useMemo(() => [...new Set((words ?? []).map((w) => w.topic))].sort(), [words])
-  if (!words || !cards) return null
-  const cardOf = new Map(cards.map((c) => [c.wordId, c]))
-  const shown = topic ? words.filter((w) => w.topic === topic) : words
-  const shownIds = shown.map((w) => w.id!)
-  const picked = shownIds.filter((id) => sel.has(id))
-  const allPicked = shown.length > 0 && picked.length === shown.length
-
-  const load = async (text: string) => {
-    const { words: parsed, errors } = parseWordCsv(text)
-    const out = [...errors]
-    if (parsed.length) {
-      const { added, updated } = await importWords(parsed)
-      out.unshift(`导入完成：新增 ${added} 个，更新 ${updated} 个。`)
-    }
-    setMsgs(out)
-  }
-  const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
-
-  return (
-    <div className="stack">
-      <div className="card stack">
-        <h2>导入词表</h2>
-        <p className="note">CSV 列顺序：word, pos, meaning_zh, example_en, topic, week, need_spelling。重复导入只更新内容，不影响学习进度。</p>
-        <div className="row">
-          <input
-            ref={fileRef} type="file" accept=".csv,text/csv" hidden
-            onChange={async (e) => { const f = e.target.files?.[0]; if (f) await load(await f.text()); e.target.value = '' }}
-          />
-          <button className="btn" onClick={() => fileRef.current?.click()}>上传 CSV</button>
-          <button className="btn ghost" onClick={async () => load(await (await fetch('pet-words.csv')).text())}>载入 12 周词表（384 词）</button>
-          <button className="btn quiet" onClick={async () => load(await (await fetch('sample-words.csv')).text())}>载入 20 词示例</button>
-        </div>
-        {msgs.map((m, i) => <p key={i} className={i ? 'note' : ''}>{m}</p>)}
-      </div>
-
-      <div className="card stack">
-        <div className="row spread">
-          <h2>词表 <span className="note">{shown.length} 个</span></h2>
-          <select className="field" style={{ width: 'auto' }} value={topic} onChange={(e) => { setTopic(e.target.value); setSel(new Set()) }} aria-label="按主题筛选">
-            <option value="">全部主题</option>
-            {topics.map((t) => <option key={t}>{t}</option>)}
-          </select>
-        </div>
-        <div className="row">
-          <button className="btn" disabled={!picked.length} onClick={async () => { await setKnown(picked, true, today); setSel(new Set()) }}>标为已掌握（{picked.length}）</button>
-          <button className="btn ghost" disabled={!picked.length} onClick={async () => { await setKnown(picked, false, today); setSel(new Set()) }}>取消已掌握</button>
-          <button className="btn quiet" disabled={!picked.length} onClick={async () => { if (confirm(`删除选中的 ${picked.length} 个词及其学习进度？`)) { await deleteWords(picked); setSel(new Set()) } }}>删除</button>
-        </div>
-        <p className="note">已掌握的词不再出现在每日练习里，只在一个月后抽查一次。</p>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th><input type="checkbox" aria-label="全选" checked={allPicked} onChange={() => setSel(allPicked ? new Set() : new Set(shownIds))} /></th>
-                <th>单词</th><th>释义</th><th>主题</th><th>周</th><th>需要拼写</th><th>状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((w) => {
-                const c = cardOf.get(w.id!)
-                return (
-                  <tr key={w.id}>
-                    <td><input type="checkbox" aria-label={`选择 ${w.word}`} checked={sel.has(w.id!)} onChange={() => toggle(w.id!)} /></td>
-                    <td><b>{w.word}</b> <span className="note">{w.pos}</span></td>
-                    <td>{w.meaningZh}</td>
-                    <td>{w.topic}</td>
-                    <td>{w.week}</td>
-                    <td><input type="checkbox" aria-label={`${w.word} 需要拼写`} checked={w.needSpelling} onChange={(e) => db.words.update(w.id!, { needSpelling: e.target.checked })} /></td>
-                    <td>{c?.known ? '已掌握' : c?.box ? `第 ${c.box} 级` : '未学'}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`
-const weekListening = (w: number) => WEEKS[w - 1].listening ?? WEEKS[w - 1].weekend ?? ''
-
-function ListeningAudios({ settings }: { settings: Settings }) {
-  const today = useToday()
-  const [week, setWeek] = useState(() => weekOf(today, settings.startDate))
-  const [msgs, setMsgs] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-  const [usage, setUsage] = useState<string>()
-  const fileRef = useRef<HTMLInputElement>(null)
-  const audios = useLiveQuery(async () => sortAudios(await db.audios.toArray()), [])
-
-  useEffect(() => {
-    void navigator.storage?.estimate?.().then((e) => {
-      if (e.usage !== undefined) setUsage(`本设备已用约 ${mb(e.usage)}${e.quota ? `，上限约 ${mb(e.quota)}` : ''}`)
-    })
-  }, [audios?.length])
-
-  const upload = async (files: File[]) => {
-    setBusy(true)
-    setMsgs([])
-    try {
-      // 请求浏览器不要在空间紧张时自动清理本应用的数据
-      await navigator.storage?.persist?.().catch(() => false)
-      const { added, skipped } = await addListeningAudios(files, week)
-      setMsgs([
-        `已添加 ${added} 个音频到第 ${week} 周。`,
-        ...skipped.map((n) => `「${n}」不是音频文件，已跳过。`),
-      ])
-    } catch (e) {
-      setMsgs([e instanceof Error && e.name === 'QuotaExceededError' ? '设备空间不够，先删掉一些不用的音频再试。' : '上传失败，请再试一次。'])
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const weeks = [...new Set((audios ?? []).map((a) => a.week))]
-  return (
-    <div className="stack">
-      <div className="card stack">
-        <h2>上传听力音频</h2>
-        <p className="note">
-          上传真题集附带的听力音频（MP3、M4A 等，可一次选多个）。孩子在这一周的听力任务卡和周六练习卡上会看到播放器，
-          边听边在纸质真题上作答，做完照常打勾。同一周的多个音频按文件名排序。
-        </p>
-        <label className="stack">
-          <span>放到第几周</span>
-          <select className="field" value={week} onChange={(e) => setWeek(Number(e.target.value))}>
-            {WEEKS.map((_, i) => (
-              <option key={i} value={i + 1}>第 {i + 1} 周 · {weekListening(i + 1)}</option>
-            ))}
-          </select>
-        </label>
-        <div className="row">
-          <input
-            ref={fileRef} type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" multiple hidden
-            onChange={async (e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) await upload(fs) }}
-          />
-          <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>{busy ? '正在保存…' : '选择音频文件'}</button>
-        </div>
-        {msgs.map((m, i) => <p key={i} className={i ? 'note' : ''}>{m}</p>)}
-        <p className="note">
-          音频只存在这台设备的浏览器里，不进 JSON 备份。{usage && `${usage}。`}
-          在 iPad 上请把应用添加到主屏幕使用，Safari 才不会在一段时间不用后清掉本地数据。
-        </p>
-      </div>
-
-      {weeks.length === 0 && <p className="zh">还没有上传音频。没有音频的周，听力任务照常用纸质真题和 CD。</p>}
-      {weeks.map((w) => (
-        <div key={w} className="card stack">
-          <h2>第 {w} 周 <span className="note">{weekListening(w)}</span></h2>
-          {audios!.filter((a) => a.week === w).map((a) => (
-            <div key={a.id} className="stack" style={{ paddingBottom: 12, borderBottom: '1px solid var(--line)' }}>
-              <div className="row">
-                <input
-                  key={`${a.id}-${a.name}`} className="field grow" style={{ width: 'auto' }} defaultValue={a.name} aria-label="音频名称"
-                  onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== a.name) void db.audios.update(a.id!, { name }) }}
-                />
-                <select className="field" style={{ width: 'auto' }} value={a.week} aria-label="移到第几周" onChange={(e) => db.audios.update(a.id!, { week: Number(e.target.value) })}>
-                  {WEEKS.map((_, i) => <option key={i} value={i + 1}>第 {i + 1} 周</option>)}
-                </select>
-              </div>
-              <NativePlayer blob={a.blob} />
-              <div className="row spread">
-                <span className="note">{mb(a.size)}</span>
-                <button className="btn quiet" onClick={() => { if (confirm(`删除「${a.name}」？`)) void db.audios.delete(a.id!) }}>删除</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function Records() {
   const recordings = useLiveQuery(() => db.recordings.orderBy('date').reverse().toArray(), [])
   const writings = useLiveQuery(() => db.writings.orderBy('date').reverse().toArray(), [])
@@ -421,7 +218,7 @@ function SettingsTab({ settings }: { settings: Settings }) {
 
       <div className="card stack">
         <h2>备份</h2>
-        <p className="note">所有数据只保存在这台设备的浏览器里。换设备或清理浏览器前，请先导出。备份文件包含录音和作文，不含听力音频和 API 密钥；听力音频请保留原文件，换设备后重新上传。</p>
+        <p className="note">所有数据只保存在这台设备的浏览器里。换设备或清理浏览器前，请先导出。备份文件包含单词和学习记录、题库、录音和作文，不含听力音频和 API 密钥；听力音频请保留原文件，换设备后在内容中心重新上传。</p>
         <div className="row">
           <button className="btn" onClick={download}>导出 JSON</button>
           <input

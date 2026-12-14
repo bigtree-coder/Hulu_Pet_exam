@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSettings, useToday } from '../hooks'
 import { getWritingFeedback } from '../lib/ai'
 import { db } from '../lib/db'
+import { promptForWeek } from '../content/apply'
 import { weekOf, WEEKS } from '../lib/plan'
 import { setTaskDone } from '../lib/store'
 import { speak } from '../lib/tts'
@@ -30,7 +31,11 @@ export default function Writing() {
   const [busy, setBusy] = useState(false)
   const rowId = useRef<number | undefined>(undefined)
   const week = settings ? weekOf(today, settings.startDate) : 0
-  const task = week ? WEEKS[week - 1].writing ?? WEEKS[10].writing! : undefined
+  // 家长在内容中心选用的题目优先；undefined 表示还在读
+  const picked = useLiveQuery(async () => (week ? promptForWeek('writing', week) : null), [week])
+  const task = !week || picked === undefined ? undefined
+    : picked ? { prompt: picked.prompt, zh: picked.zh, target: picked.target ?? 100 }
+    : WEEKS[week - 1].writing ?? WEEKS[10].writing!
   const weekWords = useLiveQuery(() => (week ? db.words.where('week').equals(week).toArray() : []), [week])
   const history = useLiveQuery(() => db.writings.orderBy('date').reverse().toArray(), [])
 

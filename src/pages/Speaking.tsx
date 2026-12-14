@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { KidPlayer } from '../components/AudioPlayer'
 import { useSettings, useToday } from '../hooks'
 import { db } from '../lib/db'
+import { promptForWeek } from '../content/apply'
 import { weekOf, WEEKS } from '../lib/plan'
 import { setTaskDone } from '../lib/store'
 import type { Recording } from '../lib/types'
@@ -20,9 +21,14 @@ export default function Speaking() {
 
   useEffect(() => () => { recorder.current?.stream.getTracks().forEach((t) => t.stop()) }, [])
 
-  if (!settings) return null
-  const week = weekOf(today, settings.startDate)
-  const card = WEEKS[week - 1].speaking
+  const week = settings ? weekOf(today, settings.startDate) : 0
+  // 家长在内容中心选用的题目优先；undefined 表示还在读
+  const picked = useLiveQuery(async () => (week ? promptForWeek('speaking', week) : null), [week])
+
+  if (!settings || picked === undefined) return null
+  const card = picked
+    ? { part: picked.part || 'Speaking', prompt: picked.prompt, zh: picked.zh || '家长选的题目' }
+    : WEEKS[week - 1].speaking
 
   const start = async () => {
     setError('')

@@ -1,4 +1,5 @@
 import { go, useHash } from './hooks'
+import ContentCenter from './content/ContentCenter'
 import Parent from './pages/Parent'
 import Practice from './pages/Practice'
 import Speaking from './pages/Speaking'
@@ -21,15 +22,16 @@ export default function App() {
       <header className="topbar">
         <div className="brand">Hulu PET</div>
         <button className="btn quiet" onClick={() => go(page === 'parent' ? 'today' : 'parent')}>
-          {page === 'parent' ? '← 返回' : '🔒 家长'}
+          {page === 'parent' ? '← 返回' : page === 'content' ? '← 家长面板' : '🔒 家长'}
         </button>
       </header>
       {page === 'speak' ? <Speaking />
         : page === 'write' ? <Writing />
         : page === 'stickers' ? <Stickers />
         : page === 'parent' ? <Parent />
+        : page === 'content' ? <ContentCenter />
         : <Today />}
-      {page !== 'parent' && (
+      {page !== 'parent' && page !== 'content' && (
         <nav className="nav">
           <div className="nav-inner">
             {NAV.map((n) => (
