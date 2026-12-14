@@ -18,17 +18,21 @@ npm run preview    # 本地预览构建结果
 
 ## 部署到 Cloudflare Pages
 
-在 Cloudflare 控制台：Workers & Pages → 创建 → Pages → 连接到 Git，选择这个仓库，然后填：
+Cloudflare 上的 `hulu-pet-exam` 项目是「直接上传」方式建的，不会因为推送代码自动部署（这种项目也不能改成连接 Git）。
+部署由 GitHub Actions 完成（`.github/workflows/deploy.yml`）：
 
-| 项 | 值 |
+- 每个 PR：自动跑测试和构建。
+- 合并到 `main`：测试、构建通过后，用 wrangler 上传 `dist/` 到 Cloudflare Pages。
+- 也可以在 Actions 页面手动运行（Run workflow）重新部署。
+
+需要在仓库 Settings → Secrets and variables → Actions 里添加两个 secret：
+
+| 名称 | 值 |
 | --- | --- |
-| 生产分支 | `main` |
-| 框架预设 | 无（None） |
-| 构建命令 | `npm run build` |
-| 构建输出目录 | `dist` |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API 令牌，权限 Account → Cloudflare Pages → Edit |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID（控制台右侧栏或账号首页可见） |
 
 Node 版本由仓库根目录的 `.node-version` 固定为 22（Vite 8 需要 20.19 以上）。
-之后每次推送到生产分支都会自动部署；推送到其他分支会生成预览地址，不影响孩子正在用的版本。
 
 `public/_headers` 设置了响应头：入口文件和 Service Worker 不缓存（保证新版本能推到 iPad 上），
 带哈希的静态资源长期缓存，CSP 只允许连接本站和 Anthropic 接口（AI 作文反馈）。
